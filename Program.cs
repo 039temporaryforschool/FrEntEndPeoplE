@@ -1,4 +1,6 @@
 using FrontEndPeople.Components;
+using FrontEndPeople.Data;              // ⬅ ADD THIS
+using Microsoft.EntityFrameworkCore; 
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +14,13 @@ builder.Services.AddHttpClient("PeoplesApi", client =>
 {
     client.BaseAddress = new Uri("http://localhost:5294/");
 });
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseMySql(
+        builder.Configuration.GetConnectionString("DefaultConnection"),
+        new MySqlServerVersion(new Version(9, 0, 0))
+    )
+);
 
 var app = builder.Build();
 
