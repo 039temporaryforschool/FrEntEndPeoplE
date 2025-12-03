@@ -1,0 +1,237 @@
+﻿@page "/peoplelist"
+@using FrontEndPeople.Models
+@inject IHttpClientFactory HttpClientFactory
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<h3>People</h3>
+
+<button class="btn btn-primary mb-3" @onclick="NewPeople">+ New People</button>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
+
+@if (showForm)
+{
+    <EditForm Model="@editPeople" OnValidSubmit="@SavePeople">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="mb-3">
+            <label class="form-label">Name</label>
+            <InputText class="form-control" @bind-Value="editPeople.Name" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Sex</label>
+            <InputSelect class="form-control" @bind-Value="editPeople.Sex">
+                <option value="@Gender.Unknown">Unknown</option>
+                <option value="@Gender.Male">Male</option>
+                <option value="@Gender.Female">Female</option>
+                <option value="@Gender.Other">Other</option>
+            </InputSelect>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Age</label>
+            <InputNumber class="form-control" @bind-Value="editPeople.Age" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Birthdate</label>
+            <InputDate class="form-control" @bind-Value="editPeople.Birthdate" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Phone Number</label>
+            <InputText class="form-control" @bind-Value="editPeople.PhoneNumber" />
+        </div>
+
+        <button type="submit" class="btn btn-success me-2">
+            @(isEdit ? "Update" : "Create")
+        </button>
+
+        <button type="button"
+                class="btn btn-secondary"
+                @onclick="CancelEdit">
+            Cancel
+        </button>
+    </EditForm>
+
+    <hr />
+}
+
+@if (peoples == null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (!peoples.Any())
+{
+    <p>No people found.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Id</th>
+                <th>Name</th>
+                <th>Age</th>
+                <th>Sex</th>
+                <th>Birthdate</th>
+                <th>Phone Number</th>
+                <th style="width: 180px;"></th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var p in peoples)
+        {
+            <tr>
+                <td>@p.Id</td>
+                <td>@p.Name</td>
+                <td>@p.Age</td>
+                <td>@p.Sex</td>
+                <td>@p.Birthdate</td>
+                <td>@p.PhoneNumber</td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-2"
+                            @onclick="() => StartEdit(p)">
+                        Edit
+                    </button>
+
+                    <button class="btn btn-sm btn-danger"
+                            @onclick="() => DeletePeople(p.Id)">
+                        Delete
+                    </button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<People>? peoples;
+    private People editPeople = new();
+    private bool isEdit = false;
+    private bool showForm = false;
+    private string? errorMessage;
+
+    private HttpClient GetClient() => HttpClientFactory.CreateClient("PeoplesApi");
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPeoples();
+    }
+
+    private async Task LoadPeoples()
+    {
+        try
+        {
+            var client = GetClient();
+            peoples = await client.GetFromJsonAsync<List<People>>("api/Peoples") ?? new();
+        }
+        catch
+        {
+            errorMessage = "Error loading people.";
+        }
+    }
+
+    private void NewPeople()
+    {
+        isEdit = false;
+        showForm = true;
+        errorMessage = null;
+
+        editPeople = new People();
+    }
+
+    private void StartEdit(People p)
+    {
+        isEdit = true;
+        showForm = true;
+        errorMessage = null;
+
+        editPeople = new People
+        {
+            Id = p.Id,
+            Name = p.Name,
+            Sex = p.Sex,
+            Age = p.Age,
+            Birthdate = p.Birthdate,
+            PhoneNumber = p.PhoneNumber
+        };
+    }
+
+    private void CancelEdit()
+    {
+        showForm = false;
+        errorMessage = null;
+    }
+
+    private async Task SavePeople()
+    {
+        try
+        {
+            var client = GetClient();
+            HttpResponseMessage response;
+            
+            Console.WriteLine($"Debug: isEdit={isEdit}, Id={editPeople.Id}, Name={editPeople.Name}");
+
+            if (isEdit)
+                response = await client.PutAsJsonAsync($"api/Peoples/{editPeople.Id}", editPeople);
+            else
+                response = await client.PostAsJsonAsync("api/Peoples", editPeople);
+
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadPeoples();
+                showForm = false;
+                errorMessage = null;
+            }
+            else
+            {
+                errorMessage = $"Error: {response.StatusCode} - {response.ReasonPhrase}";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Exception: {ex.Message}";
+        }
+    }
+
+    private async Task DeletePeople(int id)
+    {
+        var confirmed = await JSRuntimeConfirm($"Delete person #{id}?");
+        if (!confirmed) return;
+
+        try
+        {
+            var client = GetClient();
+            var response = await client.DeleteAsync($"api/Peoples/{id}");
+
+            if (response.IsSuccessStatusCode)
+                await LoadPeoples();
+            else
+                errorMessage = $"Failed to delete: {response.StatusCode}";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error deleting person: " + ex.Message;
+        }
+    }
+
+    private async Task<bool> JSRuntimeConfirm(string message)
+    {
+        try
+        {
+            return await JS.InvokeAsync<bool>("confirm", message);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+}
